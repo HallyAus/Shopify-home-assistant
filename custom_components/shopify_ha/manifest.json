@@ -1,13 +1,14 @@
 {
   "domain": "shopify_ha",
   "name": "Shopify Store Integration",
+  "after_dependencies": ["recorder"],
   "codeowners": ["@HallyAus"],
   "config_flow": true,
   "dependencies": ["http"],
   "documentation": "https://github.com/HallyAus/Shopify-home-assistant",
+  "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/HallyAus/Shopify-home-assistant/issues",
-  "requirements": ["PyJWT>=2.0.0"],
-  "version": "1.0.1",
-  "integration_type": "hub"
+  "requirements": [],
+  "version": "1.0.1"
 }
