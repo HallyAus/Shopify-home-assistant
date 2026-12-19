@@ -106,3 +106,29 @@ def test_gbp_and_eur_revenue_keep_shop_amount_and_currency():
 
     assert metadata_calls
     assert all(call[1]["new_unit_of_measurement"] in {"GBP", "EUR"} for call in metadata_calls)
+
+
+def test_store_day_uses_utc_instants_and_failed_metrics_recover():
+    from datetime import datetime
+    from unittest.mock import AsyncMock
+    from zoneinfo import ZoneInfo
+
+    _, _, _, descriptions, Sensor, _ = _load_integration()
+    from custom_components.shopify_ha.api import ShopifyGraphQLClient
+
+    client = ShopifyGraphQLClient("example.myshopify.com", "", mock_mode=True)
+    for month, expected in [(1, "01-14T13"), (7, "07-14T14")]:
+        midnight = datetime(2026, month, 15, tzinfo=ZoneInfo("Australia/Sydney"))
+        query = client._build_order_query(created_after=midnight, created_before=midnight)
+        assert query.count(f"2026-{expected}:00:00Z") == 2
+
+    client.get_unfulfilled_orders_count = AsyncMock(side_effect=[8, TimeoutError(), 0])
+    coordinator = SimpleNamespace(shop_domain=client.shop_domain, last_update_success=True)
+    entry = SimpleNamespace(entry_id="example")
+    sensors = {d.key: Sensor(coordinator, d, entry) for d in descriptions}
+    backlog = sensors["unfulfilled_orders_count"]
+    for value in (8, None, 0):
+        coordinator.data = asyncio.run(client.fetch_all_data())
+        assert backlog.available == (value is not None)
+        assert backlog.native_value == value
+        assert sensors["today_orders_count"].available

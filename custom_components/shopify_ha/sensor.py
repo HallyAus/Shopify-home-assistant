@@ -460,14 +460,14 @@ class ShopifySensor(CoordinatorEntity[ShopifyDataUpdateCoordinator], SensorEntit
     @property
     def native_value(self) -> Any:
         """Return the state of the sensor."""
-        if self.coordinator.data is None:
+        if self.coordinator.data is None or self.entity_description.key in self.coordinator.data.failed_sensors:
             return None
         return self.entity_description.value_fn(self.coordinator.data)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes."""
-        if self.coordinator.data is None:
+        if self.coordinator.data is None or self.entity_description.key in self.coordinator.data.failed_sensors:
             return {}
         return self.entity_description.attributes_fn(
             self.coordinator.data, self.coordinator
@@ -476,4 +476,8 @@ class ShopifySensor(CoordinatorEntity[ShopifyDataUpdateCoordinator], SensorEntit
     @property
     def available(self) -> bool:
         """Return if entity is available."""
-        return self.coordinator.last_update_success and self.coordinator.data is not None
+        return (
+            self.coordinator.last_update_success
+            and self.coordinator.data is not None
+            and self.entity_description.key not in self.coordinator.data.failed_sensors
+        )

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -20,6 +20,20 @@ from .const import (
     GRAPHQL_SHOP_INFO_QUERY,
     GRAPHQL_UNFULFILLED_ORDERS_QUERY,
     MAX_PAGE_SIZE,
+    SENSOR_AVERAGE_ORDER_VALUE,
+    SENSOR_BUSIEST_MONTH,
+    SENSOR_CURRENT_MONTH_REVENUE,
+    SENSOR_LAST_30_DAYS_ORDERS,
+    SENSOR_LAST_30_DAYS_REVENUE,
+    SENSOR_PARTIALLY_FULFILLED_ORDERS,
+    SENSOR_PENDING_PAYMENT_ORDERS,
+    SENSOR_TODAY_ORDERS,
+    SENSOR_TODAY_REVENUE,
+    SENSOR_TOTAL_ORDERS,
+    SENSOR_UNFULFILLED_ORDERS,
+    SENSOR_WEEK_ORDERS,
+    SENSOR_WEEK_REVENUE,
+    SENSOR_YTD_REVENUE,
     SHOPIFY_GRAPHQL_ENDPOINT,
     TARGET_CURRENCY,
     THROTTLE_MAX_COST,
@@ -130,6 +144,7 @@ class ShopifyData:
     month_start: datetime | None = None
     month_end: datetime | None = None
     shop_info: ShopInfo | None = None
+    failed_sensors: set[str] = field(default_factory=set)
 
 
 class ShopifyGraphQLClient:
@@ -513,11 +528,11 @@ class ShopifyGraphQLClient:
         # Date filters - use ISO8601 format
         if created_after:
             # Format with explicit UTC timezone
-            date_str = created_after.strftime("%Y-%m-%dT%H:%M:%SZ") if created_after.tzinfo else created_after.isoformat()
+            date_str = created_after.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if created_after.tzinfo else created_after.isoformat()
             parts.append(f"created_at:>={date_str}")
 
         if created_before:
-            date_str = created_before.strftime("%Y-%m-%dT%H:%M:%SZ") if created_before.tzinfo else created_before.isoformat()
+            date_str = created_before.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if created_before.tzinfo else created_before.isoformat()
             parts.append(f"created_at:<={date_str}")
 
         return " AND ".join(parts) if parts else ""
@@ -763,9 +778,7 @@ class ShopifyGraphQLClient:
         """Get the datetime 30 days ago."""
         tz = self._get_timezone()
         now = datetime.now(tz)
-        return (now - timedelta(days=30)).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
+        return now.astimezone(timezone.utc) - timedelta(days=30)
 
     async def get_today_data(self) -> tuple[int, Decimal, datetime, datetime]:
         """Get today's orders count and revenue.
@@ -1209,6 +1222,7 @@ class ShopifyGraphQLClient:
         try:
             result.unfulfilled_orders_count = await unfulfilled_task
         except Exception as err:
+            result.failed_sensors.update({SENSOR_UNFULFILLED_ORDERS})
             _LOGGER.error("Failed to get unfulfilled orders: %s", err)
             result.unfulfilled_orders_count = 0
 
@@ -1222,11 +1236,13 @@ class ShopifyGraphQLClient:
             if count > 0:
                 result.average_order_value_aud = revenue / count
         except Exception as err:
+            result.failed_sensors.update({SENSOR_CURRENT_MONTH_REVENUE, SENSOR_AVERAGE_ORDER_VALUE})
             _LOGGER.error("Failed to get current month revenue: %s", err)
 
         try:
             result.total_orders_count = await total_task
         except Exception as err:
+            result.failed_sensors.update({SENSOR_TOTAL_ORDERS})
             _LOGGER.error("Failed to get total orders count: %s", err)
             result.total_orders_count = 0
 
@@ -1236,6 +1252,7 @@ class ShopifyGraphQLClient:
             result.busiest_month_revenue_aud = revenue
             result.busiest_month_order_count = count
         except Exception as err:
+            result.failed_sensors.update({SENSOR_BUSIEST_MONTH})
             _LOGGER.error("Failed to get busiest month: %s", err)
 
         # Wait for new sensors
@@ -1246,6 +1263,7 @@ class ShopifyGraphQLClient:
             result.today_start = start
             result.today_end = end
         except Exception as err:
+            result.failed_sensors.update({SENSOR_TODAY_ORDERS, SENSOR_TODAY_REVENUE})
             _LOGGER.error("Failed to get today's data: %s", err)
 
         try:
@@ -1256,16 +1274,19 @@ class ShopifyGraphQLClient:
             result.week_end = end
             result.week_number = week_num
         except Exception as err:
+            result.failed_sensors.update({SENSOR_WEEK_ORDERS, SENSOR_WEEK_REVENUE})
             _LOGGER.error("Failed to get week data: %s", err)
 
         try:
             result.pending_payment_orders_count = await pending_task
         except Exception as err:
+            result.failed_sensors.update({SENSOR_PENDING_PAYMENT_ORDERS})
             _LOGGER.error("Failed to get pending payment orders: %s", err)
 
         try:
             result.partially_fulfilled_orders_count = await partial_task
         except Exception as err:
+            result.failed_sensors.update({SENSOR_PARTIALLY_FULFILLED_ORDERS})
             _LOGGER.error("Failed to get partially fulfilled orders: %s", err)
 
         try:
@@ -1274,6 +1295,7 @@ class ShopifyGraphQLClient:
             result.ytd_order_count = count
             result.year_start = year_start
         except Exception as err:
+            result.failed_sensors.update({SENSOR_YTD_REVENUE})
             _LOGGER.error("Failed to get YTD revenue: %s", err)
 
         try:
@@ -1282,6 +1304,7 @@ class ShopifyGraphQLClient:
             result.last_30_days_revenue_aud = revenue
             result.last_30_days_start = start
         except Exception as err:
+            result.failed_sensors.update({SENSOR_LAST_30_DAYS_ORDERS, SENSOR_LAST_30_DAYS_REVENUE})
             _LOGGER.error("Failed to get last 30 days data: %s", err)
 
         # Track API calls remaining
