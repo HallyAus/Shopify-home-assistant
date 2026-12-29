@@ -60,6 +60,20 @@ class ShopifyAPIError(Exception):
     """General API error."""
 
 
+def _next_order_cursor(orders: dict[str, Any], seen: set[str]) -> str | None:
+    """Stop incomplete or cyclic responses before scheduling another request."""
+    page = orders.get("pageInfo")
+    if not isinstance(page, dict) or not isinstance(page.get("hasNextPage"), bool):
+        raise ShopifyAPIError("Missing order pagination metadata")
+    if not page["hasNextPage"]:
+        return None
+    cursor = page.get("endCursor")
+    if not isinstance(cursor, str) or not cursor.strip() or cursor in seen:
+        raise ShopifyAPIError("Invalid or repeated order pagination cursor")
+    seen.add(cursor)
+    return cursor
+
+
 @dataclass
 class ShopInfo:
     """Shop information from Shopify."""
@@ -561,6 +575,7 @@ class ShopifyGraphQLClient:
         # Fallback: paginate through orders
         count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -579,10 +594,9 @@ class ShopifyGraphQLClient:
             edges = orders.get("edges", [])
             count += len(edges)
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return count
 
@@ -605,6 +619,7 @@ class ShopifyGraphQLClient:
         total_revenue = Decimal("0.00")
         order_count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -636,10 +651,9 @@ class ShopifyGraphQLClient:
                     total_revenue += net_revenue
                     order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return total_revenue, order_count, month_start, month_end
 
@@ -723,6 +737,7 @@ class ShopifyGraphQLClient:
         )
         count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables: dict[str, Any] = {"first": MAX_PAGE_SIZE}
@@ -740,10 +755,9 @@ class ShopifyGraphQLClient:
             edges = orders.get("edges", [])
             count += len(edges)
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         self._total_orders_cache = count
         self._total_orders_last_update = now
@@ -797,6 +811,7 @@ class ShopifyGraphQLClient:
         total_revenue = Decimal("0.00")
         order_count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -823,10 +838,9 @@ class ShopifyGraphQLClient:
                     total_revenue += net_revenue
                     order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return order_count, total_revenue, today_start, today_end
 
@@ -847,6 +861,7 @@ class ShopifyGraphQLClient:
         total_revenue = Decimal("0.00")
         order_count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -873,10 +888,9 @@ class ShopifyGraphQLClient:
                     total_revenue += net_revenue
                     order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return order_count, total_revenue, week_start, week_end, week_number
 
@@ -900,6 +914,7 @@ class ShopifyGraphQLClient:
         # Fallback: count via pagination
         count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -918,10 +933,9 @@ class ShopifyGraphQLClient:
             edges = orders.get("edges", [])
             count += len(edges)
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return count
 
@@ -946,6 +960,7 @@ class ShopifyGraphQLClient:
         # Fallback: count via pagination
         count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -964,10 +979,9 @@ class ShopifyGraphQLClient:
             edges = orders.get("edges", [])
             count += len(edges)
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return count
 
@@ -990,6 +1004,7 @@ class ShopifyGraphQLClient:
         total_revenue = Decimal("0.00")
         order_count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -1016,10 +1031,9 @@ class ShopifyGraphQLClient:
                     total_revenue += net_revenue
                     order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return total_revenue, order_count, year_start
 
@@ -1042,6 +1056,7 @@ class ShopifyGraphQLClient:
         total_revenue = Decimal("0.00")
         order_count = 0
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -1068,10 +1083,9 @@ class ShopifyGraphQLClient:
                     total_revenue += net_revenue
                     order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         return order_count, total_revenue, start_date
 
@@ -1103,6 +1117,7 @@ class ShopifyGraphQLClient:
         # Aggregate by month
         monthly_data: dict[str, MonthlyRevenue] = {}
         cursor: str | None = None
+        seen_cursors: set[str] = set()
 
         while True:
             variables = {
@@ -1155,10 +1170,9 @@ class ShopifyGraphQLClient:
                 monthly_data[month_key].revenue_aud += net_revenue
                 monthly_data[month_key].order_count += 1
 
-            page_info = orders.get("pageInfo", {})
-            if not page_info.get("hasNextPage"):
+            cursor = _next_order_cursor(orders, seen_cursors)
+            if cursor is None:
                 break
-            cursor = page_info.get("endCursor")
 
         # Find busiest month
         if not monthly_data:
